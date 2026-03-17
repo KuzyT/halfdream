@@ -9,62 +9,39 @@ namespace KuzyT\Halfdream\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Str;
 use KuzyT\Halfdream\HalfdreamServiceProvider;
-use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Process\Process;
 
 class InstallCommand extends Command
 {
-    /**
-     * The console command name.
-     *
-     * @var string
-     */
-    protected $name = 'halfdream:install';
+    protected $signature = 'halfdream:install {--force : Copy elements force}';
 
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
     protected $description = 'Install Halfdream package';
-
-    protected function getOptions()
-    {
-        return [
-            ['force', null, InputOption::VALUE_NONE, 'Copy elements force', null],
-        ];
-    }
 
     /**
      * Get the composer command for the environment.
      *
      * @return string
      */
-    protected function findComposer()
+    protected function findComposer(): string
     {
-        if (file_exists(getcwd().'/composer.phar')) {
-            return '"'.PHP_BINARY.'" '.getcwd().'/composer.phar';
+        $composer = base_path('composer.phar');
+        if (file_exists($composer)) {
+            return '"'.PHP_BINARY.'" "'.$composer.'"';
         }
 
         return 'composer';
-    }
-
-    public function fire(Filesystem $filesystem)
-    {
-        return $this->handle($filesystem);
     }
 
     /**
      * Execute the console command.
      *
      * @param \Illuminate\Filesystem\Filesystem $filesystem
-     *
-     * @return void
      */
-    public function handle(Filesystem $filesystem)
+    public function handle(Filesystem $filesystem): int
     {
-        $force = $this->option('force');
+        $force = (bool) $this->option('force');
 
         if (!file_exists(config_path('halfdream.php'))) {
             $this->info('Please, install Laravel auth');
@@ -73,12 +50,14 @@ class InstallCommand extends Command
 
         $this->info('Publishing the HalfDream and other packages assets, database, and config files');
 
-        $this->call('vendor:publish', ['--provider' => HalfdreamServiceProvider::class, $force ? '--force' : null]);
+        $publishOptions = ['--provider' => HalfdreamServiceProvider::class];
+        if ($force) {
+            $publishOptions['--force'] = true;
+        }
+        $this->call('vendor:publish', $publishOptions);
 
         $this->info('Publishing the additional packages assets, database, and config files');
         $this->call('vendor:publish', ['--provider' => \Spatie\Permission\PermissionServiceProvider::class]);
-
-        $this->info('Dumping the autoloaded files and reloading all new files');
 
         $this->info('Migrating the database tables into your application');
         $this->call('migrate');
@@ -90,7 +69,21 @@ class InstallCommand extends Command
                 $str = file_get_contents(app_path('Models\User.php'));
 
                 if ($str !== false) {
-                    $str = str_replace('use HasApiTokens, HasFactory, Notifiable;', 'use HasApiTokens, HasFactory, Notifiable, \Spatie\Permission\Traits\HasRoles, \KuzyT\Halfdream\General\Traits\Front\HasAvatar;', $str);
+                    $replacements = [
+                        'use HasApiTokens, HasFactory, Notifiable;' =>
+                            'use HasApiTokens, HasFactory, Notifiable, \Spatie\Permission\Traits\HasRoles, \KuzyT\Halfdream\General\Traits\Front\HasAvatar;',
+                        'use HasFactory, Notifiable;' =>
+                            'use HasFactory, Notifiable, \Spatie\Permission\Traits\HasRoles, \KuzyT\Halfdream\General\Traits\Front\HasAvatar;',
+                        'use Notifiable, HasFactory;' =>
+                            'use Notifiable, HasFactory, \Spatie\Permission\Traits\HasRoles, \KuzyT\Halfdream\General\Traits\Front\HasAvatar;',
+                    ];
+
+                    foreach ($replacements as $from => $to) {
+                        if (strpos($str, $from) !== false) {
+                            $str = str_replace($from, $to, $str);
+                            break;
+                        }
+                    }
 
                     file_put_contents(app_path('Models\User.php'), $str);
                 }
@@ -101,7 +94,16 @@ class InstallCommand extends Command
 
             $this->info('HalfDream routes to routes/web.php');
             $contents = $filesystem->get(__DIR__ . '/../../publishable/routes/web.php');
-            $filesystem->put(base_path('routes/web.php'), $contents);
+            $routesPath = base_path('routes/web.php');
+
+            if ($this->canReplaceRoutesFile($filesystem, $routesPath)) {
+                $filesystem->put($routesPath, $contents);
+            } else {
+                $examplePath = base_path('routes/halfdream.web.php');
+                $filesystem->put($examplePath, $contents);
+                $this->warn('Skipped replacing routes/web.php because it seems customized.');
+                $this->warn('HalfDream example routes were saved to routes/halfdream.web.php');
+            }
 
             $this->info('HalfDream package.json to package.json');
             $contents = $filesystem->get(__DIR__ . '/../../publishable/package.json');
@@ -168,15 +170,17 @@ class InstallCommand extends Command
             );
         }
 
-        $composer = $this->findComposer();
-
-        $process = new Process([$composer, 'dump-autoload']);
+        $this->info('Dumping the autoloaded files and reloading all new files');
+        $process = Process::fromShellCommandline($this->findComposer().' dump-autoload', base_path());
         $process->setTimeout(null); // Setting timeout to null to prevent installation from stopping at a certain point in time
         $process->setWorkingDirectory(base_path())->run();
+        if (!$process->isSuccessful()) {
+            $this->warn('composer dump-autoload failed. Continue manually if needed.');
+        }
 
         $this->info('Seeding data into the database');
-        $this->call('db:seed', ['--class' => 'IconSeeder']);
-        $this->call('db:seed', ['--class' => 'MenuSeeder']);
+        $this->call('db:seed', ['--class' => 'Database\\Seeders\\IconSeeder']);
+        $this->call('db:seed', ['--class' => 'Database\\Seeders\\MenuSeeder']);
 
         foreach (config('halfdream.admin.roles.access', []) as $role) {
             $this->call('permission:create-role', ['name' => $role]);
@@ -186,5 +190,30 @@ class InstallCommand extends Command
         $this->call('storage:link');
 
         $this->info('Successfully installed Halfdream!');
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Replace routes/web.php only for fresh/default Laravel installations.
+     */
+    protected function canReplaceRoutesFile(Filesystem $filesystem, string $routesPath): bool
+    {
+        if (!$filesystem->exists($routesPath)) {
+            return true;
+        }
+
+        $contents = $filesystem->get($routesPath);
+
+        // If Halfdream routes are already present, no replacement is needed.
+        if (Str::contains($contents, 'Halfdream::translatableRouteGroup')) {
+            return false;
+        }
+
+        // Treat the default Laravel welcome route file as safe to replace.
+        $hasWelcomeRoute = Str::contains($contents, "Route::get('/', function") && Str::contains($contents, "view('welcome')");
+        $routeCount = substr_count($contents, 'Route::');
+
+        return $hasWelcomeRoute && $routeCount <= 2;
     }
 }

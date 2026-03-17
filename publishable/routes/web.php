@@ -18,7 +18,9 @@ Route::group([
     'middleware' => 'locale'
 ], function() {
 
-    Auth::routes();
+    if (class_exists(\Laravel\Ui\UiServiceProvider::class)) {
+        \Illuminate\Support\Facades\Auth::routes();
+    }
     Route::get('/home', [\App\Http\Controllers\HomeController::class, 'index'])->name('home');
 
     \Halfdream::translatableRouteGroup([], function() {
@@ -50,4 +52,3 @@ Route::group([
 
     });
 });
-

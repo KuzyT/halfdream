@@ -4,6 +4,7 @@ namespace KuzyT\Halfdream\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 use Spatie\Translatable\HasTranslations;
 
 class Icon extends Model
@@ -153,7 +154,7 @@ class Icon extends Model
      * @return string
      */
     public function getFaCamelKeyAttribute() {
-        return 'fa' . ucfirst(camel_case($this->icon));
+        return 'fa' . ucfirst(Str::camel($this->icon));
     }
 
     /**

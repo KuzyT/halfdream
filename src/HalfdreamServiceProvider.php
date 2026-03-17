@@ -9,7 +9,6 @@ namespace KuzyT\Halfdream;
 
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Routing\Router;
-use Illuminate\Contracts\Events\Dispatcher;
 use KuzyT\Halfdream\Admin\Navigation\NavigationLink;
 use KuzyT\Halfdream\Facades\Halfdream as HalfdreamFacade;
 use Illuminate\Foundation\AliasLoader;
@@ -27,7 +26,7 @@ class HalfdreamServiceProvider extends ServiceProvider
      *
      * @return void
      */
-    public function boot(Router $router, Dispatcher $event)
+    public function boot(Router $router)
     {
         $this->mergeConfigFrom(__DIR__.'/../publishable/config/halfdream.php', 'halfdream');
 
@@ -50,9 +49,7 @@ class HalfdreamServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->loadTranslationsFrom(__DIR__.'/../resources/lang', 'halfdream');
 
-        $router->aliasMiddleware('role', \Spatie\Permission\Middlewares\RoleMiddleware::class);
-        $router->aliasMiddleware('permission', \Spatie\Permission\Middlewares\PermissionMiddleware::class);
-        $router->aliasMiddleware('role_or_permission', \Spatie\Permission\Middlewares\RoleOrPermissionMiddleware::class);
+        $this->registerPermissionMiddlewares($router);
         $router->aliasMiddleware('locale', \KuzyT\Halfdream\Http\Middleware\Locale::class);
 
         $this->commands([
@@ -103,6 +100,27 @@ class HalfdreamServiceProvider extends ServiceProvider
         // Load helper
         foreach (glob(__DIR__.'/Helpers/*.php') as $filename) {
             require_once $filename;
+        }
+    }
+
+    /**
+     * Register Spatie permission middlewares with support for old and new namespaces.
+     */
+    protected function registerPermissionMiddlewares(Router $router): void
+    {
+        $map = [
+            'role' => 'RoleMiddleware',
+            'permission' => 'PermissionMiddleware',
+            'role_or_permission' => 'RoleOrPermissionMiddleware',
+        ];
+
+        foreach ($map as $alias => $middleware) {
+            $class = "Spatie\\Permission\\Middleware\\{$middleware}";
+            if (!class_exists($class)) {
+                $class = "Spatie\\Permission\\Middlewares\\{$middleware}";
+            }
+
+            $router->aliasMiddleware($alias, $class);
         }
     }
 }

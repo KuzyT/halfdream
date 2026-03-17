@@ -9,52 +9,24 @@ namespace KuzyT\Halfdream\Commands;
 
 use Illuminate\Console\Command;
 use KuzyT\Halfdream\Models\Icon;
-use Symfony\Component\Console\Input\InputOption;
 
 class IconsCommand extends Command
 {
-    /**
-     * The console command name.
-     *
-     * @var string
-     */
-    protected $name = 'halfdream:icons';
+    protected $signature = 'halfdream:icons {--display : Display generated js}';
 
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
     protected $description = 'Generate JS for icons from DB.';
 
     /**
-     * Get user options.
-     */
-    protected function getOptions()
-    {
-        return [
-            ['display', null, InputOption::VALUE_NONE, 'Display generated js.', null],
-        ];
-    }
-
-    public function fire()
-    {
-        return $this->handle();
-    }
-
-    /**
      * Execute the console command.
-     *
-     * @return void
      */
-    public function handle()
+    public function handle(): int
     {
         try {
             $icons = Icon::whereIn('type', Icon::getFATypes())->get();
             $content = view('halfdream::general.icons.jstemplate', compact('icons'))->render();
-        } catch (\Exception $exception) {
+        } catch (\Throwable $exception) {
             $this->error($exception->getMessage());
-            exit;
+            return self::FAILURE;
         }
 
         if ($this->option('display')) {
@@ -63,12 +35,14 @@ class IconsCommand extends Command
             // Now there is simple file_put_contents, no Laravel Storage, cause it is path from bas_path
             try {
                 file_put_contents(base_path(config('halfdream.modules.icons.js_path')), $content);
-            } catch (\Exception $exception) {
+            } catch (\Throwable $exception) {
                 $this->error($exception->getMessage());
-                exit;
+                return self::FAILURE;
             }
             $this->line(__('halfdream::commands.icons.complete', ['path' => config('halfdream.modules.icons.js_path')]));
         }
+
+        return self::SUCCESS;
     }
 
     /**

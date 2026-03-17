@@ -9,47 +9,19 @@ namespace KuzyT\Halfdream\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Hash;
-use Symfony\Component\Console\Input\InputOption;
-use Spatie\Permission\Models\Role;
+  use Spatie\Permission\Models\Role;
 use Spatie\Permission\Exceptions\RoleDoesNotExist;
 
 class AdminCommand extends Command
 {
-    /**
-     * The console command name.
-     *
-     * @var string
-     */
-    protected $name = 'halfdream:admin';
+    protected $signature = 'halfdream:admin {email? : User\'s email} {--create : Create an admin user}';
 
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
     protected $description = 'Create a new user and assign him an superadmin role.';
 
     /**
-     * Get user options.
-     */
-    protected function getOptions()
-    {
-        return [
-            ['create', null, InputOption::VALUE_NONE, 'Create an admin user', null],
-        ];
-    }
-
-    public function fire()
-    {
-        return $this->handle();
-    }
-
-    /**
      * Execute the console command.
-     *
-     * @return void
      */
-    public function handle()
+    public function handle(): int
     {
         $superadminRole = config('halfdream.admin.roles.superadmin');
         // Check if role exists
@@ -58,7 +30,7 @@ class AdminCommand extends Command
         } catch (RoleDoesNotExist $exception) {
             $this->error($exception->getMessage());
             $this->line(__('halfdream::commands.admin.install_first'));
-            exit;
+            return self::FAILURE;
         }
 
         // Get or create user
@@ -68,24 +40,14 @@ class AdminCommand extends Command
 
         // the user not returned
         if (!$user) {
-            exit;
+            return self::FAILURE;
         }
 
 
         $user->assignRole($superadminRole);
         $this->info(__('halfdream::commands.admin.role_assigned', ['role' => $superadminRole]));
-    }
 
-    /**
-     * Get command arguments.
-     *
-     * @return array
-     */
-    protected function getArguments()
-    {
-        return [
-            ['email', InputOption::VALUE_REQUIRED, 'User\'s email.', null],
-        ];
+        return self::SUCCESS;
     }
 
     /**
@@ -93,8 +55,7 @@ class AdminCommand extends Command
      *
      *
      * @param bool $create
-     *
-     * @return null|\App\User
+     * @return mixed|null
      */
     protected function getUser($create = false)
     {
@@ -115,7 +76,7 @@ class AdminCommand extends Command
             // Passwords don't match
             if ($password != $confirmPassword) {
                 $this->error(__('halfdream::commands.admin.not_match'));
-                return;
+                return null;
             }
 
             $this->info(__('halfdream::commands.admin.creating_user'));
@@ -133,7 +94,7 @@ class AdminCommand extends Command
 
         if (!$user) {
             $this->error(__('halfdream::commands.admin.user_not_found', ['email' => $email]));
-            return;
+            return null;
         }
 
         return $user;

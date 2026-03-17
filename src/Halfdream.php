@@ -18,7 +18,6 @@ use KuzyT\Halfdream\General\Interfaces\Comprisable;
 use KuzyT\Halfdream\General\Interfaces\TranslatableElement;
 use KuzyT\Halfdream\Models\Icon;
 use KuzyT\Halfdream\Models\Menu;
-use League\Flysystem\FileNotFoundException;
 use Sokil\IsoCodes\IsoCodesFactory;
 
 class Halfdream
